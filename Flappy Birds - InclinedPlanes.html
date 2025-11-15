@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inclined Plane Flyer</title>
+  <style>
+    :root {
+      --bg: #0f172a;         /* slate-900 */
+      --panel: #111827cc;    /* gray-900 with alpha */
+      --accent: #22d3ee;     /* cyan-400 */
+      --accent-2: #a78bfa;   /* violet-400 */
+      --text: #e5e7eb;       /* gray-200 */
+      --muted: #94a3b8;      /* slate-400 */
+      --danger: #ef4444;     /* red-500 */
+      --success: #10b981;    /* emerald-500 */
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 600px at 20% 20%, #111827 10%, #0b1021 50%, #060a19 100%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+
+    .hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      position: sticky;
+      top: 0;
+      backdrop-filter: blur(6px);
+      background: linear-gradient(90deg, #0b1021aa, #0f172aaa);
+      border-bottom: 1px solid #1f2937;
+      z-index: 10;
+    }
+    .brand { font-weight: 700; letter-spacing: 0.2px; }
+    .topic { color: var(--muted); margin-left: 12px; }
+    .stat { background: #111827; padding: 6px 10px; border-radius: 8px; margin-left: 8px; }
+
+    .game-wrapper {
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+
+    #gameCanvas {
+      width: min(96vw, 960px);
+      height: auto;
+      border-radius: 16px;
+      background: linear-gradient(180deg, #0b1021 0%, #081126 60%, #06112b 100%);
+      box-shadow: 0 10px 30px #000a;
+      outline: none;
+    }
+
+    .hint {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      text-align: center;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(180deg, #000000cc, #000000aa);
+      z-index: 20;
+    }
+    .overlay.hidden { display: none; }
+
+    .panel {
+      width: min(92vw, 720px);
+      background: linear-gradient(180deg, #101827, #0d1527);
+      border: 1px solid #1f2937;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 60px #000a;
+    }
+
+    .panel .subtitle { color: var(--muted); margin-top: -6px; margin-bottom: 16px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid #25304a;
+      background: linear-gradient(180deg, #182036, #131a2d);
+      color: var(--text);
+      padding: 12px 16px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform .08s ease, box-shadow .2s ease, border-color .2s ease;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 20px #0007; border-color: #2f3b59; }
+    .btn:focus-visible { outline: 2px solid --accent; outline-offset: 2px; }
+    .btn.primary { background: linear-gradient(180deg, #1d2846, #16203a); border-color: #2f3b59; }
+    .btn.topic-btn { font-weight: 600; }
+
+    .question-panel .question-text { margin-bottom: 12px; }
+    .answers { display: grid; gap: 12px; }
+    .field { display: grid; gap: 6px; }
+    .field label { color: var(--muted); }
+    .input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #263049;
+      background: #0f1833;
+      color: var(--text);
+    }
+    .input::placeholder { color: #64748b; }
+    .actions { display: flex; gap: 10px; }
+    .feedback { min-height: 24px; }
+    .feedback.error { color: var(--danger); }
+    .feedback.success { color: var(--success); }
+    .solution { background: #0b1228; border: 1px solid #1f2937; border-radius: 12px; padding: 8px 12px; }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      background: #111827;
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid #1f2937;
+      box-shadow: 0 10px 30px #000a;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .25s ease, transform .25s ease;
+      z-index: 30;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(-6px); }
+
+    .small { color: var(--muted); font-size: 0.9rem; }
+
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- HUD -->
+    <header class="hud" aria-label="Game status">
+      <div class="hud-left">
+        <span class="brand">Inclined Plane Flyer</span>
+        <span id="topicLabel" class="topic">Topic: —</span>
+      </div>
+      <div class="hud-right">
+        <span id="pipeCount" class="stat" aria-live="polite">Pipes: 0</span>
+        <span id="score" class="stat" aria-live="polite">Score: 0</span>
+      </div>
+    </header>
+
+    <!-- Canvas -->
+    <main class="game-wrapper" role="application" aria-label="Flappy-style physics game">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Game canvas" tabindex="0"></canvas>
+      <div id="tapHint" class="hint">Tap/Click or press SPACE to flap</div>
+    </main>
+
+    <!-- Topic Selection Overlay -->
+    <section id="topicOverlay" class="overlay" aria-labelledby="topicTitle" role="dialog" aria-modal="true">
+      <div class="panel">
+        <h1 id="topicTitle">Choose a Topic</h1>
+        <p class="subtitle">Pick the concept to practice while you play.</p>
+        <div class="grid">
+          <button class="btn topic-btn" data-topic="netx">Net x forces</button>
+          <button class="btn topic-btn" data-topic="nety">Net y forces</button>
+          <button class="btn topic-btn" data-topic="friction">Friction</button>
+          <button class="btn topic-btn" data-topic="hanging">Hanging mass</button>
+        </div>
+        <p class="small">Year 12 Physics • Inclined planes</p>
+      </div>
+    </section>
+
+    <!-- Question Modal -->
+    <section id="questionModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="qTitle">
+      <div class="panel question-panel">
+        <h2 id="qTitle">Physics checkpoint</h2>
+        <div id="questionText" class="question-text"></div>
+        <form id="answerForm" class="answers" autocomplete="off">
+          <!-- dynamic inputs injected here -->
+          <div class="actions">
+            <button type="submit" class="btn primary" id="submitAnswer">Submit</button>
+            <button type="button" class="btn" id="hintBtn">Hint</button>
+            <button type="button" class="btn" id="showSolutionBtn">Show worked solution</button>
+          </div>
+          <div id="feedback" class="feedback" aria-live="polite"></div>
+          <details id="solutionBlock" class="solution">
+            <summary>Worked solution</summary>
+            <div id="solutionText"></div>
+          </details>
+        </form>
+      </div>
+    </section>
+
+    <!-- Milestone Toasts -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    (() => {
+      // ====== Utility ======
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      const deg2rad = d => d * Math.PI / 180;
+      const fmt = n => Number(n).toFixed(2);
+      const g = 9.8;
+
+      // ====== Game State ======
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const topicOverlay = document.getElementById('topicOverlay');
+      const topicLabel = document.getElementById('topicLabel');
+      const pipeCountEl = document.getElementById('pipeCount');
+      const scoreEl = document.getElementById('score');
+      const toastEl = document.getElementById('toast');
+
+      const questionModal = document.getElementById('questionModal');
+      const answerForm = document.getElementById('answerForm');
+      const questionText = document.getElementById('questionText');
+      const feedbackEl = document.getElementById('feedback');
+      const solutionBlock = document.getElementById('solutionBlock');
+      const solutionText = document.getElementById('solutionText');
+      const hintBtn = document.getElementById('hintBtn');
+      const showSolutionBtn = document.getElementById('showSolutionBtn');
+
+      let running = false;
+      let pausedForQuestion = false;
+      let gameOver = false;
+      let started = false;
+      let topic = null;
+
+      const bird = { x: 200, y: canvas.height / 2, vy: 0, radius: 16, wingPhase: 0 };
+
+      const pipes = [];
+      const pipeGap = 140;
+      const pipeWidth = 80;
+      const pipeSpacing = 240;
+      let pipeSpeed = 2.8;
+      let pipesPassed = 0;
+      let score = 0;
+      let askedAtPipeIndex = new Set();
+      let safePipeIndices = new Set();
+
+      // Input
+      const flap = () => {
+        if (!started) started = true;
+        if (!gameOver && !pausedForQuestion) bird.vy = -6.5;
+      };
+      window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); flap(); }});
+      canvas.addEventListener('pointerdown', flap);
+
+      // Topic selection
+      document.querySelectorAll('.topic-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          topic = btn.dataset.topic;
+          topicLabel.textContent = `Topic: ${btn.textContent}`;
+          topicOverlay.classList.add('hidden');
+          resetGame();
+          running = true;
+          canvas.focus();
+        });
+      });
+
+      // Game reset
+      function resetGame() {
+        running = true; pausedForQuestion = false; gameOver = false; started = false;
+        bird.x = 200; bird.y = canvas.height/2; bird.vy = 0; bird.wingPhase = 0;
+        pipes.length = 0; score = 0; pipesPassed = 0;
+        askedAtPipeIndex = new Set(); safePipeIndices = new Set();
+
+        let x = canvas.width + 100;
+        for (let i = 0; i < 6; i++) {
+          pipes.push(makePipePair(x));
+          x += pipeSpacing;
+        }
+        pipeCountEl.textContent = `Pipes: ${pipesPassed}`;
+        scoreEl.textContent = `Score: ${score}`;
+      }
+
+      function makePipePair(x) {
+        const gapY = clamp(Math.random() * (canvas.height - 240) + 120, 120, canvas.height - 120);
+        return { x, width: pipeWidth, gapY, gap: pipeGap, index: pipes.length };
+      }
+
+      // Questions
+      let currentQuestion = null;
+      let attempts = 0;
+
+      function maybeAskQuestion() {
+        if (gameOver || pausedForQuestion || !topic) return;
+
+        // Prefer the pipe the bird is currently inside; else the next ahead
+        const currentPair = pipes.find(p => (bird.x > p.x && bird.x < p.x + p.width));
+        const aheadPair = pipes.find(p => p.x + p.width > bird.x && p.x > 0);
+        const safetyIndex = (currentPair ? currentPair.index : (aheadPair ? aheadPair.index : 0));
+
+        if (pipesPassed > 0 && pipesPassed % 5 === 0) {
+          if (!askedAtPipeIndex.has(pipesPassed)) {
+            askedAtPipeIndex.add(pipesPassed);
+            pausedForQuestion = true;
+            running = false;
+            openQuestionModal(safetyIndex);
+          }
+        }
+      }
+
+      function openQuestionModal(currentIndexForSafety) {
+        attempts = 0;
+        currentQuestion = buildQuestion(topic);
+        renderQuestion(currentQuestion);
+        questionModal.classList.remove('hidden');
+        document.getElementById('submitAnswer').focus();
+
+        answerForm.onsubmit = (ev) => {
+          ev.preventDefault();
+          const result = gradeAnswer(currentQuestion);
+          if (result.correct) {
+            feedbackEl.textContent = 'Correct! Pipes are SAFE for the current and next pipe.';
+            feedbackEl.className = 'feedback success';
+            safePipeIndices.add(currentIndexForSafety);
+            safePipeIndices.add(currentIndexForSafety + 1);
+            setTimeout(() => {
+              questionModal.classList.add('hidden');
+              solutionBlock.open = false;
+              pausedForQuestion = false;
+              running = true;
+              showToast('Checkpoint cleared: current & next pipe are safe!');
+            }, 700);
+          } else {
+            attempts++;
+            feedbackEl.textContent = result.message;
+            feedbackEl.className = 'feedback error';
+            if (attempts >= 3) showWorkedSolution(currentQuestion);
+          }
+        };
+
+        hintBtn.onclick = () => {
+          feedbackEl.textContent = currentQuestion.hint;
+          feedbackEl.className = 'feedback';
+        };
+        showSolutionBtn.onclick = () => {
+          showWorkedSolution(currentQuestion);
+        };
+      }
+
+      function renderQuestion(q) {
+        questionText.innerHTML = q.promptHTML;
+        solutionText.innerHTML = '';
+        feedbackEl.textContent = '';
+        feedbackEl.className = 'feedback';
+        solutionBlock.open = false;
+
+        const answersDiv = answerForm.querySelector('.dynamic');
+        if (answersDiv) answersDiv.remove();
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'dynamic';
+
+        q.fields.forEach((f, idx) => {
+          const field = document.createElement('div');
+          field.className = 'field';
+          const label = document.createElement('label');
+          label.textContent = `${f.label} (${f.unit})`;
+          label.setAttribute('for', `ans_${idx}`);
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.inputMode = 'decimal';
+          input.className = 'input';
+          input.id = `ans_${idx}`;
+          input.placeholder = `e.g., ${fmt(f.value)}`;
+          field.appendChild(label);
+          field.appendChild(input);
+          wrapper.appendChild(field);
+        });
+
+        answerForm.insertBefore(wrapper, answerForm.querySelector('.actions'));
+      }
+
+      function gradeAnswer(q) {
+        const inputs = Array.from(answerForm.querySelectorAll('.dynamic input'));
+        const entered = inputs.map(inp => Number(inp.value.replace(/[^0-9+\-\.eE]/g, '')));
+        const tolerance = q.tolerance || 0.02;
+
+        for (let i = 0; i < q.fields.length; i++) {
+          const expected = q.fields[i].value;
+          const val = entered[i];
+          if (!isFinite(val)) return { correct: false, message: 'Please enter a numeric value.' };
+          const relErr = Math.abs((val - expected) / (expected === 0 ? 1 : expected));
+          if (relErr > tolerance) return { correct: false, message: 'Not quite. Check your setup and signs, and try again.' };
+        }
+        return { correct: true, message: 'Correct!' };
+      }
+
+      function showWorkedSolution(q) {
+        solutionText.innerHTML = q.solutionHTML;
+        solutionBlock.open = true;
+      }
+
+      // Question builders (per your formulas)
+      function buildQuestion(topic) {
+        const rnd = (min, max) => Math.random() * (max - min) + min;
+        const choice = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+        if (topic === 'netx') {
+          const m = rnd(1.0, 8.0);
+          const theta = choice([12, 15, 20, 25, 30, 35]);
+          const Fnetx = -m * g * Math.sin(deg2rad(theta));
+          const ax = -g * Math.sin(deg2rad(theta));
+          const prompt = `An object of mass <b>${fmt(m)} kg</b> rests on a frictionless incline at angle <b>${theta}°</b> (positive direction up the slope).<br><br>
+          Using the Year 12 formulas:<br>
+          \\(F_{net,x} = -m g \\sin\\theta\\) and \\(a_x = -g \\sin\\theta\\), compute: `;
+          const solution = `We take uphill as +x. Gravity’s component along the slope is downhill: \\(-m g \\sin\\theta\\).<br>
+          <ol>
+            <li>Compute \\(\\sin(${theta}^\\circ) = ${fmt(Math.sin(deg2rad(theta)))}\\).</li>
+            <li>\\(F_{net,x} = - m g \\sin\\theta = -( ${fmt(m)} )( ${fmt(g)} )( ${fmt(Math.sin(deg2rad(theta)))} ) = <b>${fmt(Fnetx)} N</b>\\).</li>
+            <li>\\(a_x = - g \\sin\\theta = -( ${fmt(g)} )( ${fmt(Math.sin(deg2rad(theta)))} ) = <b>${fmt(ax)} m/s^2</b>\\).</li>
+          </ol>`;
+          return {
+            promptHTML: prompt,
+            fields: [
+              { label: 'Net x force F_net,x', unit: 'N', value: Fnetx },
+              { label: 'Net x acceleration a_x', unit: 'm/s²', value: ax }
+            ],
+            hint: 'Resolve weight into components parallel (mg sinθ) and perpendicular (mg cosθ) to the slope. Uphill is positive.',
+            solutionHTML: solution,
+            tolerance: 0.03
+          };
+        }
+
+        if (topic === 'nety') {
+          const m = rnd(1.5, 12.0);
+          const theta = choice([10, 18, 22, 28, 33, 40]);
+          const Fgx = m * g * Math.sin(deg2rad(theta));
+          const Fgy = m * g * Math.cos(deg2rad(theta));
+          const Fn = m * g * Math.cos(deg2rad(theta));
+          const prompt = `On an incline of angle <b>${theta}°</b>, a block of mass <b>${fmt(m)} kg</b> is at rest (no motion through the surface).<br><br>
+          Using \\(F_{gx} = m g \\sin\\theta\\), \\(F_{gy} = m g \\cos\\theta\\), and \\(F_n = m g \\cos\\theta\\), compute the components and normal force.`;
+          const solution = `<ol>
+            <li>Resolve the weight: parallel component \\(F_{gx} = m g \\sin\\theta\\); perpendicular \\(F_{gy} = m g \\cos\\theta\\).</li>
+            <li>\\(\\sin(${theta}^\\circ) = ${fmt(Math.sin(deg2rad(theta)))}\\), \\(\\cos(${theta}^\\circ) = ${fmt(Math.cos(deg2rad(theta)))}\\).</li>
+            <li>\\(F_{gx} = ( ${fmt(m)} )( ${fmt(g)} )( ${fmt(Math.sin(deg2rad(theta)))} ) = <b>${fmt(Fgx)} N</b>\\).</li>
+            <li>\\(F_{gy} = ( ${fmt(m)} )( ${fmt(g)} )( ${fmt(Math.cos(deg2rad(theta)))} ) = <b>${fmt(Fgy)} N</b>\\).</li>
+            <li>The normal force balances the perpendicular component: \\(F_n = F_{gy} = <b>${fmt(Fn)} N</b>\\).</li>
+          </ol>`;
+          return {
+            promptHTML: prompt,
+            fields: [
+              { label: 'Fgx (parallel to slope)', unit: 'N', value: Fgx },
+              { label: 'Fgy (perpendicular to slope)', unit: 'N', value: Fgy },
+              { label: 'Normal force Fn', unit: 'N', value: Fn }
+            ],
+            hint: 'Draw the right triangle of mg with components along and perpendicular to the plane.',
+            solutionHTML: solution,
+            tolerance: 0.03
+          };
+        }
+
+        if (topic === 'friction') {
+          const m = Math.random() * (10.0 - 1.5) + 1.5;
+          const theta = [12, 18, 24, 30, 36][Math.floor(Math.random() * 5)];
+          const mu = Math.random() * (0.35 - 0.05) + 0.05;
+          const Ff = mu * m * g * Math.cos(deg2rad(theta));
+          const Fnetx = (-m * g * Math.sin(deg2rad(theta))) + Ff;
+          const ax = (-m * g * Math.sin(deg2rad(theta))) / m + Ff / m;
+          const prompt = `A block of mass <b>${fmt(m)} kg</b> slides down an incline of <b>${theta}°</b> with kinetic friction coefficient <b>μ = ${fmt(mu)}</b>. Assume uphill is positive x, and friction acts uphill.<br><br>
+          Using <br>\\(F_{net,x} = (-m g \\sin\\theta) + F_f\\) and \\(a_x = (-m g \\sin\\theta)/m + F_f/m\\), compute \\(F_f\\), \\(F_{net,x}\\), and \\(a_x\\).`;
+          const solution = `<ol>
+            <li>Normal force: \\(F_n = m g \\cos\\theta\\).</li>
+            <li>Friction: \\(F_f = \\mu F_n = \\mu m g \\cos\\theta = (${fmt(mu)})(${fmt(m)})(${fmt(g)})(${fmt(Math.cos(deg2rad(theta)))}) = <b>${fmt(Ff)} N</b>\\).</li>
+            <li>Gravity along slope: \\(-m g \\sin\\theta\\).</li>
+            <li>Net force: \\(F_{net,x} = -m g \\sin\\theta + F_f = <b>${fmt(Fnetx)} N</b>\\).</li>
+            <li>Acceleration: \\(a_x = -g \\sin\\theta + \\mu g \\cos\\theta = <b>${fmt(ax)} m/s^2</b>\\).</li>
+          </ol>`;
+          return {
+            promptHTML: prompt,
+            fields: [
+              { label: 'Friction force F_f', unit: 'N', value: Ff },
+              { label: 'Net x force F_net,x', unit: 'N', value: Fnetx },
+              { label: 'Net x acceleration a_x', unit: 'm/s²', value: ax }
+            ],
+            hint: 'Compute Fn = mg cosθ then Ff = μFn. Use signs with uphill positive.',
+            solutionHTML: solution,
+            tolerance: 0.04
+          };
+        }
+
+        if (topic === 'hanging') {
+          const m1 = Math.random() * (8.0 - 1.0) + 1.0;
+          const m2 = Math.random() * (5.0 - 0.5) + 0.5;
+          const theta = [10, 20, 25, 30, 35][Math.floor(Math.random() * 5)];
+          const Fnetx = (-m1 * g * Math.sin(deg2rad(theta))) + (m2 * g);
+          const ax = ( (-m1 * g * Math.sin(deg2rad(theta))) + (m2 * g) ) / (m1 + m2);
+          const prompt = `A mass <b>m₁ = ${fmt(m1)} kg</b> rests on a frictionless incline at angle <b>${theta}°</b>, connected over a pulley to a hanging mass <b>m₂ = ${fmt(m2)} kg</b>. Uphill along the plane is the +x direction.<br><br>
+          Using \\(F_{net,x} = (-m_1 g \\sin\\theta) + (m_2 g)\\) and \\(a_x = ((-m_1 g \\sin\\theta) + (m_2 g)) / (m_1 + m_2)\\), compute \\(F_{net,x}\\) and \\(a_x\\).`;
+          const solution = `<ol>
+            <li>Along-slope gravity on m₁: \\(-m_1 g \\sin\\theta\\).</li>
+            <li>Hanging mass provides \\(+m_2 g\\) along +x.</li>
+            <li>Net force: <b>${fmt(Fnetx)} N</b>.</li>
+            <li>Acceleration: <b>${fmt(ax)} m/s^2</b>.</li>
+          </ol>`;
+          return {
+            promptHTML: prompt,
+            fields: [
+              { label: 'Net x force F_net,x', unit: 'N', value: Fnetx },
+              { label: 'Net x acceleration a_x', unit: 'm/s²', value: ax }
+            ],
+            hint: 'Take uphill as +x. Gravity on the plane is −m₁g sinθ; the hanging mass contributes +m₂g.',
+            solutionHTML: solution,
+            tolerance: 0.04
+          };
+        }
+
+        return { promptHTML: 'Select a topic to get started.', fields: [{label:'—', unit:'', value:0}], hint: 'Choose one of the topics from the start screen.', solutionHTML: '' };
+      }
+
+      // Drawing
+      function drawBackground() {
+        const grd = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grd.addColorStop(0, '#0b1021');
+        grd.addColorStop(0.6, '#081126');
+        grd.addColorStop(1, '#07122b');
+        ctx.fillStyle = grd;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#0b1b38'; drawHill(0.5, 60);
+        ctx.fillStyle = '#0a1a35'; drawHill(0.8, 40);
+      }
+      function drawHill(scale, offset) {
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height);
+        for (let x = 0; x <= canvas.width; x += 10) {
+          const y = canvas.height - offset - Math.sin(x * 0.01 * scale) * 12 * scale - (x * 0.02 * scale);
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(canvas.width, canvas.height);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawBird() {
+        const { x, y, radius } = bird;
+
+        // Body
+        const bodyGrd = ctx.createRadialGradient(x - 6, y - 6, 6, x, y, radius + 6);
+        bodyGrd.addColorStop(0, '#24d3ee');
+        bodyGrd.addColorStop(0.6, '#2dd4bf');
+        bodyGrd.addColorStop(1, '#1f2937');
+        ctx.fillStyle = bodyGrd;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye (on right side to indicate forward direction)
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(x + 6, y - 6, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(x + 8, y - 6, 2, 0, Math.PI * 2);
+        ctx.fill();
+
+       // Beak rotated 180° (flipped but still anchored at front)
+	ctx.save();
+	ctx.translate(x + radius + 1, y); // move to front of bird
+	ctx.rotate(Math.PI); // rotate 180 degrees
+
+	ctx.fillStyle = '#f59e0b';
+	ctx.beginPath();
+	// Local coordinates: now reversed because of rotation
+	ctx.moveTo(-5, 0);       // base
+	ctx.lineTo(5, 4);      // tip
+	ctx.lineTo(7, -4);     // tip
+	ctx.closePath();
+	ctx.fill();
+
+	ctx.strokeStyle = '#b45309';
+	ctx.lineWidth = 1;
+	ctx.stroke();
+	ctx.restore();
+
+        // Optional thin outline for contrast
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Tiny wings (flapping)
+        bird.wingPhase += 0.2;
+        const wingAngle = Math.sin(bird.wingPhase) * 0.5;
+        ctx.save();
+        ctx.translate(x - 8, y + 4);
+        ctx.rotate(wingAngle);
+        ctx.fillStyle = '#a78bfa';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(x - 4, y + 2);
+        ctx.rotate(-wingAngle);
+        ctx.fillStyle = '#a78bfa';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 8, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawPipe(p) {
+        const { x, width, gapY, gap } = p;
+        const topH = gapY - gap/2;
+        const botY = gapY + gap/2;
+        const botH = canvas.height - botY;
+
+        const pipeGradient = ctx.createLinearGradient(x, 0, x + width, 0);
+        pipeGradient.addColorStop(0, '#1e293b');
+        pipeGradient.addColorStop(0.5, '#0f172a');
+        pipeGradient.addColorStop(1, '#1e293b');
+
+        ctx.fillStyle = pipeGradient;
+        ctx.fillRect(x, 0, width, topH);
+        ctx.fillRect(x, botY, width, botH);
+
+        if (safePipeIndices.has(p.index)) {
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.25)';
+          ctx.fillRect(x, 0, width, topH);
+          ctx.fillRect(x, botY, width, botH);
+        }
+      }
+
+      // Loop
+      let lastTime = performance.now();
+      function tick(now) {
+        const dt = (now - lastTime) / 16.666;
+        lastTime = now;
+
+        if (running && !pausedForQuestion && !gameOver) update(dt);
+        render();
+        requestAnimationFrame(tick);
+      }
+
+      function update(dt) {
+        bird.vy += 0.35 * dt;
+        bird.y += bird.vy * dt;
+
+        if (bird.y < 0) bird.y = 0;
+        if (bird.y > canvas.height) { bird.y = canvas.height; gameOver = true; showToast('You hit the ground. Tap to restart.'); }
+
+        for (const p of pipes) p.x -= pipeSpeed * dt;
+
+        if (pipes.length > 0 && pipes[0].x + pipes[0].width < 0) {
+          const off = pipes.shift();
+          pipesPassed++;
+          score += 1;
+          pipeCountEl.textContent = `Pipes: ${pipesPassed}`;
+          scoreEl.textContent = `Score: ${score}`;
+
+          if (pipesPassed === 15) showToast('Well done!');
+          if (pipesPassed === 90) showToast('Congratulations!');
+
+          const lastX = pipes[pipes.length - 1].x;
+          const newP = makePipePair(lastX + pipeSpacing);
+          newP.index = off.index + pipes.length + 1;
+          pipes.push(newP);
+
+          maybeAskQuestion();
+        }
+
+        for (const p of pipes) {
+          if (collidesWithPipe(bird, p)) {
+            if (!safePipeIndices.has(p.index)) {
+              gameOver = true; running = false;
+              showToast('Ouch! Pipe collision. Tap or press SPACE to restart.');
+            }
+          }
+        }
+      }
+
+      function collidesWithPipe(b, p) {
+        const withinX = b.x + b.radius > p.x && b.x - b.radius < p.x + p.width;
+        if (!withinX) return false;
+        const topH = p.gapY - p.gap/2;
+        const botY = p.gapY + p.gap/2;
+        const hitTop = b.y - b.radius < topH;
+        const hitBottom = b.y + b.radius > botY;
+        return hitTop || hitBottom;
+      }
+
+      function render() {
+        drawBackground();
+        pipes.forEach(drawPipe);
+        drawBird();
+
+        if (!started && !gameOver) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '600 20px system-ui';
+          ctx.fillText('Tap/Click or press SPACE to flap', 24, 40);
+        }
+
+        if (gameOver) {
+          ctx.fillStyle = '#ef4444';
+          ctx.font = '700 24px system-ui';
+          ctx.fillText('Game Over – press SPACE or tap to restart', 24, 40);
+        }
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        setTimeout(() => toastEl.classList.remove('show'), 1800);
+      }
+
+      canvas.addEventListener('pointerdown', () => { if (gameOver) resetGame(); });
+      window.addEventListener('keydown', e => { if (e.code === 'Space' && gameOver) resetGame(); });
+
+      resetGame();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
